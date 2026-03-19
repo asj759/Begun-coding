@@ -1,0 +1,74 @@
+int xPin = A0; 
+int yPin = A1; 
+int zPin = A2; 
+int buzzer = 13; 
+int led = 12;    
+
+// 센서 평상시 기준값 (영점)
+float base_x, base_y, base_z; 
+
+void setup() {
+  pinMode(buzzer, OUTPUT);
+  pinMode(led, OUTPUT);
+  Serial.begin(9600); 
+  
+  // [정교함 추가] 시작할 때 현재 상태를 평상시(기준점)로 기록함
+  base_x = analogRead(xPin);
+  base_y = analogRead(yPin);
+  base_z = analogRead(zPin);
+  Serial.println("시스템 초기화 및 영점 조절 완료");
+}
+
+void loop() {
+  // 현재 센서 값 읽기
+  float x = analogRead(xPin);
+  float y = analogRead(yPin);
+  float z = analogRead(zPin);
+
+  // [1단계] 벡터 합(SVM) 계산: 변화량의 제곱의 합에 루트를 씌움
+  float svm = sqrt(sq(x - base_x) + sq(y - base_y) + sq(z - base_z));
+
+  // SVM 값이 150 이상이면 강한 충격으로 인식 (임계값 설정)
+  if (svm > 150) {
+    Serial.println("🚨 [1단계] 강한 충격 감지! (SVM 임계값 초과)");
+    delay(1500); // 1.5초 대기 (자세가 안정될 때까지)
+
+    // [2단계] 자세 변화(기울기) 확인
+    float newZ = analogRead(zPin);
+    
+    // Z축 값이 평상시(base_z)와 크게 달라졌다면 누워있다고 판단
+    if (abs(newZ - base_z) > 50) {
+      Serial.println("⚠️ [2단계] 누운 자세 감지! 10초간 의식 여부 확인...");
+      
+      bool isMoving = false; 
+
+      // [3단계] 10초 동안 1초마다 미세 움직임 확인
+      for (int i = 1; i <= 10; i++) {
+        delay(1000); 
+        float checkZ = analogRead(zPin); 
+        
+        // 자세가 또 변했다면 (스스로 움직였다면)
+        if (abs(checkZ - newZ) > 30) {
+          isMoving = true; 
+          break; // 즉시 확인 중단
+        }
+        Serial.print(i); Serial.println("초 경과... (정지 상태)");
+      }
+
+      // 최종 판단 로직
+      if (!isMoving) {
+        Serial.println("🆘 [최종 판별] 의식 상실 동반 낙상 사고! 비상벨 작동!");
+        digitalWrite(buzzer, HIGH); 
+        digitalWrite(led, HIGH);    
+        delay(5000); 
+        digitalWrite(buzzer, LOW);  
+        digitalWrite(led, LOW);
+      } else {
+        Serial.println("✅ [오작동 필터링] 충격 후 움직임 감지. 단순 넘어짐(알람 취소).");
+      }
+    } else {
+      Serial.println("✅ [오작동 필터링] 자세 변화 없음. 물건 낙하 충격임.");
+    }
+  }
+  delay(100); 
+}
